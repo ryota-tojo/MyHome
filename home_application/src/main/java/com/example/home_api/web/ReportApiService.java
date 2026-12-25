@@ -8,6 +8,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -76,7 +79,35 @@ public class ReportApiService {
                 .map(ReportApiService::toCategoryExpense).toList();
         return new MonthlyCategoryReport(groupId, groupName, year, month,
                 number(summary.get("income")), number(summary.get("expense")),
-                number(summary.get("balance")), categories);
+                number(summary.get("balance")), categories, unsettledReport(groupId, YearMonth.of(year, month)));
+    }
+
+    private UnsettledReport unsettledReport(String groupId, YearMonth targetMonth) {
+        List<UnsettledPurchase> purchases = jdbc.query("""
+                SELECT s.id, s.shopping_date::date AS purchase_date, s.shopping_user_id,
+                       u.user_name, c.category_name, s.type, s.amount
+                  FROM shopping s
+                  LEFT JOIN "user" u ON u.user_id = s.shopping_user_id
+                  LEFT JOIN category c ON c.id = s.category_id AND c.group_id = s.group_id
+                 WHERE s.group_id = ? AND COALESCE(s.settlement, 1) <> 2
+                   AND (s.shopping_date < ? OR s.shopping_date >= ?)
+                 ORDER BY u.user_name, s.shopping_user_id, s.shopping_date, s.id
+                """, (rs, rowNum) -> new UnsettledPurchase(rs.getLong("id"),
+                rs.getObject("purchase_date", LocalDate.class), rs.getString("shopping_user_id"),
+                rs.getString("user_name"), rs.getString("category_name"),
+                rs.getInt("type"), rs.getLong("amount")),
+                groupId, targetMonth.atDay(1), targetMonth.plusMonths(1).atDay(1));
+        Map<String, List<UnsettledPurchase>> byBuyer = new LinkedHashMap<>();
+        for (UnsettledPurchase purchase : purchases) {
+            byBuyer.computeIfAbsent(purchase.buyerId(), id -> new java.util.ArrayList<>()).add(purchase);
+        }
+        List<UnsettledBuyer> buyers = byBuyer.values().stream().map(rows -> {
+            UnsettledPurchase first = rows.get(0);
+            return new UnsettledBuyer(first.buyerId(), first.buyerName(),
+                    rows.stream().mapToLong(row -> row.type() == 2 ? -row.amount() : row.amount()).sum(),
+                    List.copyOf(rows));
+        }).toList();
+        return new UnsettledReport(purchases.size(), buyers.stream().mapToLong(UnsettledBuyer::total).sum(), buyers);
     }
 
     static CategoryExpense toCategoryExpense(Map<String, Object> row) {
@@ -103,7 +134,11 @@ public class ReportApiService {
                                  String destinationId) {}
     public record MonthlyCategoryReport(String groupId, String groupName, int year, int month,
                                         long income, long expense, long balance,
-                                        List<CategoryExpense> categories) {}
+                                        List<CategoryExpense> categories, UnsettledReport unsettledReport) {}
+    public record UnsettledReport(int count, long total, List<UnsettledBuyer> buyers) {}
+    public record UnsettledBuyer(String buyerId, String buyerName, long total, List<UnsettledPurchase> purchases) {}
+    public record UnsettledPurchase(long id, LocalDate purchaseDate, String buyerId, String buyerName,
+                                    String categoryName, int type, long amount) {}
     public record CategoryExpense(String categoryName, long budget, long expense, long income,
                                   long maximum, long displayAmount, BigDecimal usageRate, String status) {}
 }
