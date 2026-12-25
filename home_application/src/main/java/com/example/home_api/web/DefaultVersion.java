@@ -9,6 +9,12 @@ import java.time.LocalDateTime;
  * 同じversionがDBに存在する場合、既存レコードは上書きしない。
  */
 public enum DefaultVersion {
+    v1_0_4(
+            "1.0.4",
+            LocalDateTime.of(2026, 12, 25, 11, 30),
+            "レポートAPIに未精算レポートを追加、その他細部修正",
+            true
+    ),
     v1_0_3(
             "1.0.3",
             LocalDateTime.of(2026, 11, 24, 0, 0),

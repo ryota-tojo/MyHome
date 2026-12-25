@@ -25,6 +25,7 @@
 .search-fields>.half{width:50%}
 .search-fields>.search-pair{display:grid;grid-template-columns:1fr 1fr;gap:15px;width:100%}
 .search-fields>.search-pair>label{width:100%}
+.date-range-reset{grid-column:1/-1;justify-self:end;margin:0}
 .search-fields>.full{width:100%}
 .date-mode-selector{margin:0;padding:14px 16px;border:1px solid #d8e0e7;border-radius:10px}.date-mode-selector legend{padding:0 6px;font-weight:600}.date-mode-options{display:flex;align-items:center;gap:20px;flex-wrap:wrap}.date-mode-options label{display:inline-flex;align-items:center;gap:7px;width:auto;margin:0}.date-mode-options input{width:auto;margin:0}.date-mode-panel[hidden]{display:none!important}.date-mode-panel small{display:block;margin-top:6px;color:#66727c;font-size:.82rem}
 .search-actions{position:sticky;bottom:0;background:#fff;padding-top:12px}
@@ -109,6 +110,18 @@
 </label>
 <label>購入日（To）<input type="date" name="dateTo" th:value="${filters.getFirst('dateTo')}">
 </label>
+</div>
+<div class="search-pair">
+<label>登録日（From）<input type="date" name="createdFrom" th:value="${filters.getFirst('createdFrom')}"></label>
+<label>登録日（To）<input type="date" name="createdTo" th:value="${filters.getFirst('createdTo')}"></label>
+</div>
+<div class="search-pair">
+<label>最終更新日（From）<input type="date" name="updatedFrom" th:value="${filters.getFirst('updatedFrom')}"></label>
+<label>最終更新日（To）<input type="date" name="updatedTo" th:value="${filters.getFirst('updatedTo')}"></label>
+</div>
+<div class="search-pair">
+<label>精算済み日（From）<input type="date" name="settledFrom" th:value="${filters.getFirst('settledFrom')}"></label>
+<label>精算済み日（To）<input type="date" name="settledTo" th:value="${filters.getFirst('settledTo')}"></label>
 </div>
 <div class="search-pair">
 <label>金額（From）<input type="number" name="amountFrom" min="0" step="1" th:value="${filters.getFirst('amountFrom')}" placeholder="0以上">
@@ -227,7 +240,9 @@
 </td>
 <td th:text="${r.user_name}">
 </td>
-<td th:text="${r.settlement==2?'精算済':'未精算'}">
+<td>
+<span th:text="${r.settlement==2?'精算済':'未精算'}"></span>
+<small th:if="${r.settled_at != null}" th:text="|（${#dates.format(r.settled_at,'yyyy/MM/dd HH:mm:ss')}）|"></small>
 </td>
 <td th:text="|${#numbers.formatInteger(r.amount,1,'COMMA')}円|">
 </td>
@@ -252,7 +267,7 @@
 </main>
 <footer th:replace="~{fragments :: footer}">
 </footer>
-<script>
+<script th:inline="none">
 document.getElementById('check-all').checked=false;
 const remarksColumnToggle=document.getElementById('remarks-column-toggle'),purchaseTable=document.querySelector('.data-table');
 let remarksVisible=true;try{remarksVisible=localStorage.getItem('purchase-manage-remarks-visible')!=='false'}catch(ignored){}
@@ -264,12 +279,38 @@ document.querySelectorAll('.row-check').forEach(check=>check.checked=false);
 (()=>{const form=document.getElementById('search-form'),dialog=document.getElementById('search-dialog');
 document.getElementById('open-search').onclick=()=>dialog.showModal();
 const targetMonth=document.getElementById('purchase-target-month');
+const makeDateReset=(name,inputs)=>{
+    const reset=document.createElement('button');
+    reset.type='button';
+    reset.className='secondary';
+    reset.textContent='リセット';
+    reset.setAttribute('aria-label',name+'をリセット');
+    reset.addEventListener('click',()=>{
+        for(const input of inputs){
+            input.value='';
+            input.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+    });
+    return reset;
+};
+for(const pair of form.querySelectorAll('.search-pair')){
+    const inputs=[...pair.querySelectorAll('input[type="date"]')];
+    if(!inputs.length)continue;
+    const name=inputs[0].closest('label').firstChild.textContent.trim().replace('（From）','');
+    const reset=makeDateReset(name,inputs);
+    reset.classList.add('date-range-reset');
+    pair.append(reset);
+}
 const monthPanel=document.getElementById('purchase-month-panel'),rangePanel=document.getElementById('purchase-range-panel'),dateModeRadios=[...form.querySelectorAll('input[name="dateMode"]')];
 const pad=value=>String(value).padStart(2,'0');
 const monthRange=value=>{const parts=value.split('-').map(Number);if(parts.length!==2||!parts[0]||!parts[1])return null;const lastDay=new Date(parts[0],parts[1],0).getDate();return {from:`${parts[0]}-${pad(parts[1])}-01`,to:`${parts[0]}-${pad(parts[1])}-${pad(lastDay)}`}};
 const setDateMode=mode=>{dateModeRadios.forEach(radio=>radio.checked=radio.value===mode);monthPanel.hidden=mode!=='month';rangePanel.hidden=mode!=='range'};
 const syncTargetMonth=()=>{targetMonth.value='';if(!form.dateFrom.value||!form.dateTo.value||form.dateFrom.value.slice(0,7)!==form.dateTo.value.slice(0,7))return false;const candidate=form.dateFrom.value.slice(0,7),range=monthRange(candidate);if(range&&range.from===form.dateFrom.value&&range.to===form.dateTo.value){targetMonth.value=candidate;return true}return false};
-targetMonth.addEventListener('change',()=>{const range=monthRange(targetMonth.value);if(!range)return;form.dateFrom.value=range.from;form.dateTo.value=range.to});
+targetMonth.addEventListener('change',()=>{
+    const range=monthRange(targetMonth.value);
+    form.dateFrom.value=range?.from||'';
+    form.dateTo.value=range?.to||'';
+});
 dateModeRadios.forEach(radio=>radio.addEventListener('change',()=>{if(!radio.checked)return;setDateMode(radio.value);if(radio.value==='month'&&!targetMonth.value){targetMonth.value=(form.dateFrom.value||new Date().toLocaleDateString('sv-SE')).slice(0,7);targetMonth.dispatchEvent(new Event('change'))}}));
 setDateMode(syncTargetMonth()?'month':'range');
 const filterSummaryList=document.getElementById('filter-summary-list'),filterSummaryEmpty=document.getElementById('filter-summary-empty');
@@ -279,6 +320,11 @@ const selectedName=name=>{const select=field(name);const option=select?.selected
 const addFilterSummary=(label,value)=>{if(!value)return;const item=document.createElement('div'),term=document.createElement('dt'),description=document.createElement('dd');item.className='filter-summary-item';term.textContent=label;description.textContent=value;item.append(term,description);filterSummaryList.append(item)};
 const renderFilterSummary=()=>{filterSummaryList.replaceChildren();const mode=dateModeRadios.find(radio=>radio.checked)?.value;if(mode==='month'&&targetMonth.value){const [year,month]=targetMonth.value.split('-');addFilterSummary('対象月',`${year}年${Number(month)}月`)}else{const from=field('dateFrom').value,to=field('dateTo').value;if(from||to)addFilterSummary('購入日',`${from||'指定なし'} ～ ${to||'指定なし'}`)}const amountFrom=field('amountFrom').value,amountTo=field('amountTo').value;if(amountFrom||amountTo)addFilterSummary('金額',`${amountFrom||'指定なし'}円 ～ ${amountTo||'指定なし'}円`);addFilterSummary('購入者',selectedNames('memberIds'));addFilterSummary('カテゴリー',selectedNames('categoryIds'));addFilterSummary('種別',selectedName('type'));addFilterSummary('支払い方法',selectedNames('paymentIds'));addFilterSummary('精算',selectedName('settlement'));addFilterSummary('ラベル',selectedNames('labelIds'));addFilterSummary('備考',field('remarks').value.trim());filterSummaryEmpty.hidden=filterSummaryList.children.length>0};
 renderFilterSummary();
+for(const [label, prefix] of [['登録日','created'],['最終更新日','updated'],['精算済み日','settled']]){
+    const from=field(prefix+'From').value,to=field(prefix+'To').value;
+    if(from||to)addFilterSummary(label,(from||'指定なし')+' ～ '+(to||'指定なし'));
+}
+filterSummaryEmpty.hidden=filterSummaryList.children.length>0;
 const set=(s,c)=>{const a=(c||'').split(',');
 [...s.options].forEach(o=>o.selected=a.includes(o.value));
 s.dispatchEvent(new Event('change',{bubbles:true}))};
