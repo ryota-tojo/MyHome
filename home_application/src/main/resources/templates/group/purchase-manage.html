@@ -242,7 +242,7 @@
 </td>
 <td>
 <span th:text="${r.settlement==2?'精算済':'未精算'}"></span>
-<small th:if="${r.settled_at != null}" th:text="|（${#dates.format(r.settled_at,'yyyy/MM/dd HH:mm:ss')}）|"></small>
+<small th:if="${r.settled_at != null}">（<span th:text="${#dates.format(r.settled_at,'yyyy/MM/dd HH:mm:ss')}"></span>）</small>
 </td>
 <td th:text="|${#numbers.formatInteger(r.amount,1,'COMMA')}円|">
 </td>
